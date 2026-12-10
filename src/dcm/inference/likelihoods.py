@@ -41,6 +41,6 @@ def gaussian_log_likelihood_torch(
     sigma = torch.clamp(sigma, min=1e-8)
 
     residuals = y_obs - y_pred
-    ll = -0.5 * torch.sum((residuals / sigma) ** 2)
+    ll = -0.5 * torch.mean((residuals / sigma) ** 2)
 
     return ll

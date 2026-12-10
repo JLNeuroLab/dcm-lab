@@ -99,7 +99,10 @@ def main(config_path: str):
     P0  = torch.tensor(init_cfg["P"],   dtype=torch.float32, device=device).reshape(l, m)
 
     theta0    = torch.cat([CF0.flatten(), CB0.flatten(), CL0.flatten(), P0.flatten()])
-    mu_theta  = theta0.clone()
+    mu_theta  = torch.cat([
+        torch.zeros(l * l + l * l + l * l, device=device),  # C_F, C_B, C_L centred at 0
+        P0.flatten(),                                         # P pinned to init value
+    ])
 
     sigma_cfg = cfg["priors"]["sigma"]
     sigma_prior = torch.cat([
@@ -122,6 +125,37 @@ def main(config_path: str):
         u_fn=u_fn,
         z0=torch.zeros(9 * l, device=device),
     )
+
+    # ── Check 1: noise-free consistency at true params ───────────────
+    print("\n[Check 1] data MSE at true params...")
+    with torch.no_grad():
+        theta_true_vec = torch.cat([
+            CF_true.flatten(), CB_true.flatten(),
+            CL_true.flatten(), P_true.flatten()
+        ])
+        CF_t, CB_t, CL_t, P_t = inference_model.unpack_theta(theta_true_vec)
+        model_inf.neuronal.C_F.data.copy_(CF_t)
+        model_inf.neuronal.C_B.data.copy_(CB_t)
+        model_inf.neuronal.C_L.data.copy_(CL_t)
+        model_inf.neuronal.P.data.copy_(P_t)
+        _, Y_check = model_inf.simulate(u=u_fn, t_eval=design.t)
+        data_mse = ((Y_check - Y_true) ** 2).mean().item()
+        print(f"  data MSE = {data_mse:.6e}  (expect ~0)")
+        # restore init params before optimisation
+        model_inf.neuronal.C_F.data.copy_(CF0)
+        model_inf.neuronal.C_B.data.copy_(CB0)
+        model_inf.neuronal.C_L.data.copy_(CL0)
+        model_inf.neuronal.P.data.copy_(P0)
+
+    # ── Check 5: loss balance at init params ──────────────────────────
+    print("\n[Check 5] loss balance at init params...")
+    with torch.no_grad():
+        _, Y_init = model_inf.simulate(u=u_fn, t_eval=design.t)
+        ll_init = gaussian_log_likelihood_torch(y_obs=Y_obs, y_pred=Y_init, sigma=noise_std)
+        lp_init = gaussian_log_prior_torch(theta=theta0, mu=mu_theta, sigma=sigma_prior)
+        print(f"  ll (data fit) = {ll_init.item():.2f}  ({Y_obs.numel()} data points, noise_sigma={noise_std.item():.3f})")
+        print(f"  lp (prior)    = {lp_init.item():.2f}  ({theta0.numel()} params)")
+        print(f"  ratio |ll|/|lp| = {abs(ll_init.item()) / (abs(lp_init.item()) + 1e-8):.2f}")
     _t("inference model setup", t0); t0 = time.perf_counter()
 
     # ── optimization ─────────────────────────────────────────────
@@ -138,9 +172,23 @@ def main(config_path: str):
     )
     _t("MAP estimation", t0); t0 = time.perf_counter()
 
+    # ── Equifinality check ────────────────────────────────────────
+    with torch.no_grad():
+        theta_true_vec = torch.cat([
+            CF_true.flatten(), CB_true.flatten(),
+            CL_true.flatten(), P_true.flatten()
+        ])
+        loss_at_truth = -inference_model(theta_true_vec).item()
+        loss_at_est   = -inference_model(theta_est).item()
+        print(f"\n[Equifinality check]")
+        print(f"  loss at true params = {loss_at_truth:.4f}")
+        print(f"  loss at est  params = {loss_at_est:.4f}")
+        print(f"  difference          = {loss_at_est - loss_at_truth:.4f}  (expect ~0 for equifinality)")
+
     # ── inject estimated parameters ──────────────────────────────
     with torch.no_grad():
         CF_est, CB_est, CL_est, P_est = inference_model.unpack_theta(theta_est)
+        print(f"\n[C_L check] CL_est max abs: {CL_est.abs().max().item():.6f}  (< 0.05 → visualization artifact)")
 
         model_inf.neuronal.C_F.data.copy_(CF_est)
         model_inf.neuronal.C_B.data.copy_(CB_est)

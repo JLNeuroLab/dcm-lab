@@ -20,6 +20,7 @@ def save_eeg_diagnostics(
     CB_true, CB_est,
     CL_true, CL_est,
     P_true,  P_est,
+    CF_var=None, CB_var=None,
     Y_map=None,
     dz_mlp=None,
     dz_map_on_ude=None,
@@ -35,21 +36,45 @@ def save_eeg_diagnostics(
     P_true,  P_est  = map(_to_np, (P_true,  P_est))
     t = np.array(t)
 
-    # ── connectivity matrices ─────────────────────────────────────
+    # ── connectivity matrices (joint normalization per pair) ──────
+    def _joint_norm(A, B):
+        scale = max(np.max(np.abs(A)), np.max(np.abs(B)), 1.0)
+        return A / scale, B / scale
+
     fig, axes = plt.subplots(4, 2, figsize=(10, 14))
 
-    _plot_matrix(axes[0, 0], _normalize(CF_true), "C_F true")
-    _plot_matrix(axes[0, 1], _normalize(CF_est),  "C_F est")
-    _plot_matrix(axes[1, 0], _normalize(CB_true), "C_B true")
-    _plot_matrix(axes[1, 1], _normalize(CB_est),  "C_B est")
-    _plot_matrix(axes[2, 0], _normalize(CL_true), "C_L true")
-    _plot_matrix(axes[2, 1], _normalize(CL_est),  "C_L est")
-    _plot_matrix(axes[3, 0], _normalize(P_true),  "P true")
-    _plot_matrix(axes[3, 1], _normalize(P_est),   "P est")
+    cf_t, cf_e = _joint_norm(CF_true, CF_est)
+    cb_t, cb_e = _joint_norm(CB_true, CB_est)
+    cl_t, cl_e = _joint_norm(CL_true, CL_est)
+    p_t,  p_e  = _joint_norm(P_true,  P_est)
+
+    _plot_matrix(axes[0, 0], cf_t, "C_F true")
+    _plot_matrix(axes[0, 1], cf_e, "C_F est")
+    _plot_matrix(axes[1, 0], cb_t, "C_B true")
+    _plot_matrix(axes[1, 1], cb_e, "C_B est")
+    _plot_matrix(axes[2, 0], cl_t, "C_L true")
+    _plot_matrix(axes[2, 1], cl_e, "C_L est")
+    _plot_matrix(axes[3, 0], p_t,  "P true")
+    _plot_matrix(axes[3, 1], p_e,  "P est")
 
     plt.tight_layout()
     plt.savefig(fig_dir / "matrices.png", dpi=200)
     plt.close()
+
+    # ── Jacobian variance ─────────────────────────────────────────
+    if CF_var is not None and CB_var is not None:
+        CF_var = _to_np(CF_var)
+        CB_var = _to_np(CB_var)
+        fig, axes = plt.subplots(1, 2, figsize=(10, 4))
+        im0 = axes[0].imshow(CF_var, cmap="hot", aspect="auto")
+        axes[0].set_title("C_F Jacobian variance")
+        plt.colorbar(im0, ax=axes[0], fraction=0.046, pad=0.04)
+        im1 = axes[1].imshow(CB_var, cmap="hot", aspect="auto")
+        axes[1].set_title("C_B Jacobian variance")
+        plt.colorbar(im1, ax=axes[1], fraction=0.046, pad=0.04)
+        plt.tight_layout()
+        plt.savefig(fig_dir / "jacobian_variance.png", dpi=200)
+        plt.close()
 
     # ── inputs ────────────────────────────────────────────────────
     U = np.array(U)
@@ -218,5 +243,9 @@ def save_eeg_diagnostics(
             "mlp_map_coupling_ratio":  mlp_contrib,
         })
 
+    if CF_var is not None and CB_var is not None:
+        metrics["mean_CF_jacobian_var"] = float(CF_var.mean())
+        metrics["mean_CB_jacobian_var"] = float(CB_var.mean())
+        
     save_json(metrics, run_dir / "metrics.json")
     print("✔ EEG diagnostics saved in:", run_dir)
