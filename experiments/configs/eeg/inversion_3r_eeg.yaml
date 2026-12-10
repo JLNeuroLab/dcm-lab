@@ -1,8 +1,8 @@
 name: inversion_3r_eeg
 
 # Convention: C[i][j] = connection from region j (source) to region i (target)
-# Network: fork. Region 0 receives the input and projects forward to 1 and 2;
-# regions 1 and 2 project backward to region 0. No lateral connections.
+# Network: fork. Region 0 receives input and projects forward to regions 1 and 2.
+# Regions 1 and 2 project backward to region 0.
 #
 #            u0
 #             |
@@ -20,7 +20,7 @@ model:
 
 # -- time and integration ----------------------------------------------
 simulation:
-  T: 0.6        # 600 ms
+  T: 1.2        # 1200 ms — room for 4 pulses
   dt: 0.001     # 1 ms resolution
 
 # -- inputs (identical for the true and the init model) -----------------
@@ -30,8 +30,8 @@ inputs:
   names: [u0]
   u0:
     type: boxcar
-    onsets: [0.10]
-    durations: [0.03]
+    onsets: [0.10, 0.35, 0.60, 0.85]
+    durations: [0.05, 0.03, 0.05, 0.03]
     amplitudes: 150.0
 
 # -- true model (data generation) ---------------------------------------
@@ -83,8 +83,8 @@ init_model:
 # parametrisation, use roughly 0.5-1 instead.
 priors:
   sigma:
-    C_F: 20.0
-    C_B: 20.0
+    C_F: 30.0
+    C_B: 30.0
     C_L: 0.01
     P:   0.01               # tight: pins P so input gain and coupling are not confounded
 

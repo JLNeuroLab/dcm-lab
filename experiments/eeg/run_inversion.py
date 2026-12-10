@@ -99,7 +99,10 @@ def main(config_path: str):
     P0  = torch.tensor(init_cfg["P"],   dtype=torch.float32, device=device).reshape(l, m)
 
     theta0    = torch.cat([CF0.flatten(), CB0.flatten(), CL0.flatten(), P0.flatten()])
-    mu_theta  = theta0.clone()
+    mu_theta  = torch.cat([
+        torch.zeros(l * l + l * l + l * l, device=device),  # C_F, C_B, C_L centred at 0
+        P0.flatten(),                                         # P pinned to init value
+    ])
 
     sigma_cfg = cfg["priors"]["sigma"]
     sigma_prior = torch.cat([
@@ -169,9 +172,23 @@ def main(config_path: str):
     )
     _t("MAP estimation", t0); t0 = time.perf_counter()
 
+    # ── Equifinality check ────────────────────────────────────────
+    with torch.no_grad():
+        theta_true_vec = torch.cat([
+            CF_true.flatten(), CB_true.flatten(),
+            CL_true.flatten(), P_true.flatten()
+        ])
+        loss_at_truth = -inference_model(theta_true_vec).item()
+        loss_at_est   = -inference_model(theta_est).item()
+        print(f"\n[Equifinality check]")
+        print(f"  loss at true params = {loss_at_truth:.4f}")
+        print(f"  loss at est  params = {loss_at_est:.4f}")
+        print(f"  difference          = {loss_at_est - loss_at_truth:.4f}  (expect ~0 for equifinality)")
+
     # ── inject estimated parameters ──────────────────────────────
     with torch.no_grad():
         CF_est, CB_est, CL_est, P_est = inference_model.unpack_theta(theta_est)
+        print(f"\n[C_L check] CL_est max abs: {CL_est.abs().max().item():.6f}  (< 0.05 → visualization artifact)")
 
         model_inf.neuronal.C_F.data.copy_(CF_est)
         model_inf.neuronal.C_B.data.copy_(CB_est)
