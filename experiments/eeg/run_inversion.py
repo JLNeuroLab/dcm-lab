@@ -122,6 +122,37 @@ def main(config_path: str):
         u_fn=u_fn,
         z0=torch.zeros(9 * l, device=device),
     )
+
+    # ── Check 1: noise-free consistency at true params ───────────────
+    print("\n[Check 1] data MSE at true params...")
+    with torch.no_grad():
+        theta_true_vec = torch.cat([
+            CF_true.flatten(), CB_true.flatten(),
+            CL_true.flatten(), P_true.flatten()
+        ])
+        CF_t, CB_t, CL_t, P_t = inference_model.unpack_theta(theta_true_vec)
+        model_inf.neuronal.C_F.data.copy_(CF_t)
+        model_inf.neuronal.C_B.data.copy_(CB_t)
+        model_inf.neuronal.C_L.data.copy_(CL_t)
+        model_inf.neuronal.P.data.copy_(P_t)
+        _, Y_check = model_inf.simulate(u=u_fn, t_eval=design.t)
+        data_mse = ((Y_check - Y_true) ** 2).mean().item()
+        print(f"  data MSE = {data_mse:.6e}  (expect ~0)")
+        # restore init params before optimisation
+        model_inf.neuronal.C_F.data.copy_(CF0)
+        model_inf.neuronal.C_B.data.copy_(CB0)
+        model_inf.neuronal.C_L.data.copy_(CL0)
+        model_inf.neuronal.P.data.copy_(P0)
+
+    # ── Check 5: loss balance at init params ──────────────────────────
+    print("\n[Check 5] loss balance at init params...")
+    with torch.no_grad():
+        _, Y_init = model_inf.simulate(u=u_fn, t_eval=design.t)
+        ll_init = gaussian_log_likelihood_torch(y_obs=Y_obs, y_pred=Y_init, sigma=noise_std)
+        lp_init = gaussian_log_prior_torch(theta=theta0, mu=mu_theta, sigma=sigma_prior)
+        print(f"  ll (data fit) = {ll_init.item():.2f}  ({Y_obs.numel()} data points, noise_sigma={noise_std.item():.3f})")
+        print(f"  lp (prior)    = {lp_init.item():.2f}  ({theta0.numel()} params)")
+        print(f"  ratio |ll|/|lp| = {abs(ll_init.item()) / (abs(lp_init.item()) + 1e-8):.2f}")
     _t("inference model setup", t0); t0 = time.perf_counter()
 
     # ── optimization ─────────────────────────────────────────────
@@ -194,7 +225,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--config",
         type=str,
-        default="experiments/configs/eeg/inversion_6r_linear.yaml",
+        default="experiments/configs/eeg/inversion_3r_eeg.yaml",
     )
     args = parser.parse_args()
     main(args.config)

@@ -1,83 +1,98 @@
 name: inversion_3r_eeg
 
-# ── shared dimensions ────────────────────────────────────────
+# Convention: C[i][j] = connection from region j (source) to region i (target)
+# Network: fork. Region 0 receives the input and projects forward to 1 and 2;
+# regions 1 and 2 project backward to region 0. No lateral connections.
+#
+#            u0
+#             |
+#             v
+#         [ region 0 ]
+#          |  ^    |  ^
+#     F=32 |  | B=16  F=24 | B=8
+#          v  |    v  |
+#     [ region 1 ]  [ region 2 ]
+
+# -- shared dimensions --------------------------------------------------
 model:
-  l: 3
-  m: 2
+  l: 3          # regions
+  m: 1          # input channels
 
-# ── time and integration ─────────────────────────────────────
+# -- time and integration ----------------------------------------------
 simulation:
-  T: 1.0
-  dt: 0.001
+  T: 0.6        # 600 ms
+  dt: 0.001     # 1 ms resolution
 
-# ── inputs (same for true and init model) ────────────────────
+# -- inputs (identical for the true and the init model) -----------------
+# Single brief pulse: ERP-like, leaves time for the initial transient to
+# settle. Tune the amplitude by plotting the three responses first.
 inputs:
-  names: [u0, u1]
+  names: [u0]
   u0:
     type: boxcar
-    onsets: [0.0]
-    durations: [1.0]
-    amplitudes: 220.0
-  u1:
-    type: boxcar
-    onsets: [0.20, 0.50, 0.75]
-    durations: [0.03, 0.03, 0.03]
-    amplitudes: 50.0
+    onsets: [0.10]
+    durations: [0.03]
+    amplitudes: 150.0
 
-# ── true model (data generation) ─────────────────────────────
+# -- true model (data generation) ---------------------------------------
 true_model:
   neuronal:
-    C_F:
-      - [0.0,  0.0,  0.0]
-      - [32.0, 0.0,  0.0]
-      - [0.0,  32.0, 0.0]
-    C_B:
-      - [0.0,  16.0, 0.0]
-      - [0.0,  0.0,  16.0]
-      - [0.0,  0.0,  0.0]
-    C_L:
-      - [0.0,  0.0,  0.0]
-      - [0.0,  0.0,  0.0]
-      - [0.0,  0.0,  0.0]
-    P:
-      - [1.0, 0.0]
-      - [0.0, 0.0]
-      - [0.0, 1.0]
+    P:                      # u0 drives region 0 only
+      - [1.0]
+      - [0.0]
+      - [0.0]
+    C_F:                    # forward: 0->1, 0->2
+      - [0.0,  0.0, 0.0]
+      - [32.0, 0.0, 0.0]
+      - [24.0, 0.0, 0.0]
+    C_B:                    # backward: 1->0, 2->0
+      - [0.0, 16.0, 8.0]
+      - [0.0,  0.0, 0.0]
+      - [0.0,  0.0, 0.0]
+    C_L:                    # no lateral connections
+      - [0.0, 0.0, 0.0]
+      - [0.0, 0.0, 0.0]
+      - [0.0, 0.0, 0.0]
 
-# ── init model (inversion starting point) ────────────────────
-# deliberately wrong: weaker connections, no backward, wrong P
+# -- init model (inversion starting point) ------------------------------
+# Same structure as the true model, deliberately different values
+# (weaker forward and backward coupling). P is the true wiring and is
+# kept pinned by its tight prior below.
 init_model:
   neuronal:
-    C_F:
-      - [0.0,  0.0,  0.0]
-      - [16.0, 0.0,  0.0]
-      - [0.0,  16.0, 0.0]
-    C_B:
-      - [0.0,  0.0,  0.0]
-      - [0.0,  0.0,  0.0]
-      - [0.0,  0.0,  0.0]
-    C_L:
-      - [0.0,  0.0,  0.0]
-      - [0.0,  0.0,  0.0]
-      - [0.0,  0.0,  0.0]
     P:
-      - [1.0, 1.0]
-      - [1.0, 1.0]
-      - [1.0, 1.0]
+      - [1.0]
+      - [0.0]
+      - [0.0]
+    C_F:                    # forward: 0->1, 0->2
+      - [0.0,  0.0, 0.0]
+      - [16.0, 0.0, 0.0]
+      - [16.0, 0.0, 0.0]
+    C_B:                    # backward: 1->0, 2->0
+      - [0.0, 5.0, 5.0]
+      - [0.0, 0.0, 0.0]
+      - [0.0, 0.0, 0.0]
+    C_L:
+      - [0.0, 0.0, 0.0]
+      - [0.0, 0.0, 0.0]
+      - [0.0, 0.0, 0.0]
 
-# ── priors ───────────────────────────────────────────────────
+# -- priors (Gaussian, centred on the init model) ------------------------
+# sigma values are on the raw connection scale. 20 is very loose for
+# couplings of 8-32 and allows sign flips; if you move to a log
+# parametrisation, use roughly 0.5-1 instead.
 priors:
   sigma:
     C_F: 20.0
     C_B: 20.0
-    C_L: 1.0
-    P:   0.5
+    C_L: 0.01
+    P:   0.01               # tight: pins P so input gain and coupling are not confounded
 
-# ── noise ────────────────────────────────────────────────────
+# -- noise --------------------------------------------------------------
 noise:
-  std: 0.1
+  std: 0.1                  # fixed at the true value for the synthetic tests
 
-# ── optimizer ────────────────────────────────────────────────
+# -- optimizer ----------------------------------------------------------
 optimizer:
   method: lbfgs
   max_iter: 200

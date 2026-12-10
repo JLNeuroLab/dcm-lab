@@ -104,7 +104,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--config",
         type=str,
-        default="experiments/configs/eeg/forward_2r_eeg.yaml",
+        default="experiments/configs/eeg/forward_3r_eeg.yaml",
     )
     args = parser.parse_args()
     main(args.config)
